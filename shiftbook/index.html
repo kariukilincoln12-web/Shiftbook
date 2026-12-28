@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shiftbook</title>
+<style>
+body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#fff;color:#1d1b2e}
+header{display:flex;justify-content:space-between;padding:14px 20px;border-bottom:1px solid #e6e4f0}
+main{max-width:900px;margin:auto;padding:20px}
+input,select,button{font:inherit;padding:8px 10px;margin:4px 4px 4px 0;border:1px solid #cfcbe0;border-radius:6px}
+button{background:#6d4fd0;border-color:#6d4fd0;color:#fff;cursor:pointer}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #e6e4f0}
+</style></head><body>
+<header><b>Shiftbook</b><button id="out" hidden>Log out</button></header><main id="app">Loading…</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db = supabase.createClient('YOUR_PROJECT_URL', 'YOUR_ANON_KEY');
+const app = document.getElementById('app'), out = document.getElementById('out');
+const $ = id => document.getElementById(id), val = id => $(id).value.trim();
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const when = d => d ? new Date(d).toLocaleString() : 'Open';
+const table = (heads, rows) => `<div class="scroll"><table><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.join('')||'<tr><td>Nothing here yet</td></tr>'}</table></div>`;
+let me;
+const run = async p => { const {data,error} = await p; if (error) { alert(error.message); throw error; } return data; };
+const rpc = async (fn, args) => { await run(db.rpc(fn, args)); render(); };
+out.onclick = async () => { await db.auth.signOut(); render(); };
+
+async function render() {
+  const {data:{session}} = await db.auth.getSession();
+  out.hidden = !session;
+  if (!session) return login();
+  me = await run(db.from('profiles').select('*').eq('id', session.user.id).single());
+  if (me.role === 'super') return superView();
+  if (!me.approved) return app.innerHTML = '<p>Your account is waiting for approval.</p>';
+  return me.role === 'admin' ? adminView() : chatterView();
+}
+
+function login() {
+  app.innerHTML = `<h2>Log in or sign up</h2><input id="email" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button id="in">Log in</button>
+  <h3>New here?</h3><input id="name" placeholder="Full name"><select id="role"><option value="chatter">Chatter</option><option value="admin">Admin</option></select><input id="code" placeholder="Admin code (chatters only)"><button id="up">Create account</button>`;
+  const creds = () => ({email: val('email'), password: $('pw').value});
+  $('in').onclick = async () => { await run(db.auth.signInWithPassword(creds())); render(); };
+  $('up').onclick = async () => {
+    await run(db.auth.signUp({...creds(), options:{data:{full_name:val('name'), role:val('role'), admin_code:val('code')}}}));
+    alert('Account created. Confirm your email if asked, then log in.'); render();
+  };
+}
+
+async function upload() {
+  const f = $('shot').files[0];
+  if (!f || val('count') === '') { alert('Add the screenshot and the message count.'); throw 0; }
+  const path = `${me.id}/${crypto.randomUUID()}`;
+  await run(db.storage.from('shots').upload(path, f));
+  return path;
+}
+
+async function chatterView() {
+  const [accs, shifts] = await Promise.all([run(db.from('accounts').select('*')), run(db.from('shifts').select('*').order('started_at',{ascending:false}).limit(50))]);
+  const open = shifts.find(s => !s.ended_at);
+  app.innerHTML = `<h2>${esc(me.full_name)}: ${open ? 'end your shift' : 'start a shift'}</h2>
+  ${open ? `<p>Started ${when(open.started_at)} at ${open.start_count} paid messages.</p>` : `<select id="acc">${accs.map(a=>`<option value="${a.id}">${esc(a.platform)} ${esc(a.number)} (${esc(a.country)})</option>`).join('')}</select><br>`}
+  <p>Upload the “This week” stats screenshot and type the paid messages total.</p>
+  <input id="shot" type="file" accept="image/*"><input id="count" type="number" min="0" placeholder="Paid messages">
+  ${open ? '<input id="reset" type="number" min="0" placeholder="Old week total (only if week reset)">' : ''}
+  <button id="go">${open ? 'End shift' : 'Start shift'}</button>
+  <h3>Your shifts</h3>${table(['Started','Ended','Messages','Pay','Status'], shifts.map(s=>`<tr><td>${when(s.started_at)}</td><td>${when(s.ended_at)}</td><td>${s.messages??''}</td><td>${s.ended_at?(s.messages*s.rate).toFixed(2):''}</td><td>${s.paid?'Paid':'Unpaid'}</td></tr>`))}`;
+  $('go').onclick = async e => {
+    e.target.disabled = true;
+    try {
+      const shot = await upload(), cnt = +val('count');
+      await (open ? rpc('end_shift', {cnt, shot, reset: val('reset') === '' ? null : +val('reset')}) : rpc('start_shift', {acc: val('acc'), cnt, shot}));
+    } finally { e.target.disabled = false; }
+  };
+}
+
+async function adminView() {
+  const [team, accs, shifts] = await Promise.all([
+    run(db.from('profiles').select('*').eq('admin_id', me.id)),
+    run(db.from('accounts').select('*')),
+    run(db.from('shifts').select('*').order('started_at',{ascending:false}).limit(1000))]);
+  const name = id => esc(team.find(t=>t.id===id)?.full_name);
+  const unpaid = id => shifts.filter(s=>s.chatter_id===id && s.ended_at && !s.paid);
+  app.innerHTML = `<p>Your admin code for chatters: <b>${me.id}</b></p><h2>Chatters</h2>
+  ${table(['Name','Rate per message','Unpaid messages','Amount due',''], team.map(t=>{const u=unpaid(t.id); return `<tr><td>${esc(t.full_name)}</td><td><input type="number" step="0.01" min="0" id="r${t.id}" value="${t.rate}"></td><td>${u.reduce((n,s)=>n+s.messages,0)}</td><td>${u.reduce((n,s)=>n+s.messages*s.rate,0).toFixed(2)}</td><td><button data-a="save" data-id="${t.id}">${t.approved?'Save rate':'Approve'}</button>${t.approved?`<button data-a="off" data-id="${t.id}">Suspend</button><button data-a="pay" data-id="${t.id}">Mark paid</button>`:''}</td></tr>`;}))}
+  <h2>Accounts</h2><select id="plat"><option>Chat Home Base</option><option>Texting Factory</option></select><input id="num" placeholder="Account number"><input id="country" placeholder="Country"><button id="add">Add account</button>
+  ${table(['Platform','Number','Country'], accs.map(a=>`<tr><td>${esc(a.platform)}</td><td>${esc(a.number)}</td><td>${esc(a.country)}</td></tr>`))}
+  <h2>Shifts</h2>${table(['Chatter','Account','Started','Ended','Start → end','Messages','Proof'], shifts.map(s=>`<tr><td>${name(s.chatter_id)}</td><td>${esc(accs.find(a=>a.id===s.account_id)?.number)}</td><td>${when(s.started_at)}</td><td>${when(s.ended_at)}</td><td>${s.start_count} → ${s.end_count??''}${s.reset_total!=null?' (week reset: '+s.reset_total+')':''}</td><td>${s.messages??''}</td><td><button data-shot="${esc(s.start_shot)}">Start</button>${s.end_shot?`<button data-shot="${esc(s.end_shot)}">End</button>`:`<button data-a="cancel" data-id="${s.id}">Cancel shift</button>`}</td></tr>`))}`;
+  $('add').onclick = async () => { if (!val('num') || !val('country')) return alert('Enter number and country.'); await run(db.from('accounts').insert({platform:val('plat'), number:val('num'), country:val('country')})); render(); };
+  app.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
+    const {a, id} = b.dataset;
+    if (a === 'cancel') return confirm('Delete this open shift?') && rpc('cancel_shift', {sid:id});
+    if (a === 'pay') return confirm('Mark these shifts as paid?') && rpc('mark_paid', {ids:unpaid(id).map(s=>s.id)});
+    rpc('set_user', {target:id, ok:a==='save', new_rate:+$('r'+id).value, new_max:15});
+  });
+  app.querySelectorAll('[data-shot]').forEach(b => b.onclick = async () => {
+    const d = await run(db.storage.from('shots').createSignedUrl(b.dataset.shot, 300));
+    location.assign(d.signedUrl);
+  });
+}
+
+async function superView() {
+  const admins = await run(db.from('profiles').select('*').eq('role','admin'));
+  app.innerHTML = `<h2>Admins</h2>${table(['Name','Chatter limit','Status',''], admins.map(a=>`<tr><td>${esc(a.full_name)}</td><td><input type="number" min="0" id="m${a.id}" value="${a.max_chatters}"></td><td>${a.approved?'Active':'Not active'}</td><td><button data-id="${a.id}" data-ok="1">${a.approved?'Save':'Approve'}</button><button data-id="${a.id}" data-ok="">Suspend</button></td></tr>`))}`;
+  app.querySelectorAll('[data-id]').forEach(b => b.onclick = () => rpc('set_user', {target:b.dataset.id, ok:!!b.dataset.ok, new_rate:0, new_max:+$('m'+b.dataset.id).value}));
+}
+render();
+</script></body></html>
