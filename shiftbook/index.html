@@ -11,7 +11,17 @@ button{background:#6d4fd0;border-color:#6d4fd0;color:#fff;cursor:pointer}
 <header><b>Shiftbook</b><button id="out" hidden>Log out</button></header><main id="app">Loading…</main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
-const db = supabase.createClient('YOUR_PROJECT_URL', 'YOUR_ANON_KEY');
+const SUPABASE_URL = 'https://iqbiplfpickgpgbgofnu.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_Jixa2rPnijvaBt-KeoLT3g_ctRx72fC';
+const show = msg => document.getElementById('app').textContent = msg;
+addEventListener('error', e => show('Error: ' + e.message));
+addEventListener('unhandledrejection', e => e.reason && show('Error: ' + e.reason.message));
+if (!window.supabase) show('The Supabase library did not load. Check your internet connection or ad blocker, then refresh.');
+else if (!SUPABASE_URL.startsWith('https://') || SUPABASE_KEY === 'YOUR_ANON_KEY') show('Open index.html in VS Code, put your Supabase project URL and anon key near the top of the script, save, then refresh.');
+else start();
+
+function start() {
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app'), out = document.getElementById('out');
 const $ = id => document.getElementById(id), val = id => $(id).value.trim();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -101,4 +111,5 @@ async function superView() {
   app.querySelectorAll('[data-id]').forEach(b => b.onclick = () => rpc('set_user', {target:b.dataset.id, ok:!!b.dataset.ok, new_rate:0, new_max:+$('m'+b.dataset.id).value}));
 }
 render();
+}
 </script></body></html>
