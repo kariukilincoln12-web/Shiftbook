@@ -1,46 +1,115 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Shiftbook</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
     <style>
+      :root {
+        --ink: #1e1842;
+        --violet: #6541d8;
+        --mint: #35d6a4;
+        --paper: #f5f4fb;
+        --line: #e4e1f2;
+      }
+      * {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
         font:
-          15px/1.5 system-ui,
+          15px/1.55 Figtree,
+          system-ui,
           sans-serif;
-        background: #fff;
-        color: #1d1b2e;
+        background: var(--paper);
+        color: var(--ink);
+      }
+      h1,
+      h2,
+      h3,
+      header b,
+      .stat b {
+        font-family: "Bricolage Grotesque", system-ui, sans-serif;
+        line-height: 1.15;
       }
       header {
         display: flex;
         justify-content: space-between;
-        padding: 14px 20px;
-        border-bottom: 1px solid #e6e4f0;
+        align-items: center;
+        min-height: 64px;
+        padding: 10px 24px;
+        background: var(--ink);
+        color: #fff;
+      }
+      header b {
+        font-size: 22px;
+      }
+      header b::before {
+        content: "||||";
+        color: var(--mint);
+        margin-right: 10px;
+        text-decoration: line-through;
+        letter-spacing: 1px;
       }
       main {
-        max-width: 900px;
+        max-width: 1080px;
         margin: auto;
-        padding: 20px;
+        padding: 28px 20px;
+      }
+      h2 {
+        font-size: 26px;
+        margin: 32px 0 12px;
+      }
+      h2:first-child {
+        margin-top: 0;
       }
       input,
       select,
       button {
         font: inherit;
-        padding: 8px 10px;
-        margin: 4px 4px 4px 0;
-        border: 1px solid #cfcbe0;
-        border-radius: 6px;
+        padding: 10px 14px;
+        margin: 4px 6px 4px 0;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #fff;
+        color: var(--ink);
+      }
+      input:focus-visible,
+      select:focus-visible,
+      button:focus-visible {
+        outline: 3px solid var(--mint);
+        outline-offset: 1px;
       }
       button {
-        background: #6d4fd0;
-        border-color: #6d4fd0;
+        background: var(--violet);
+        border-color: var(--violet);
         color: #fff;
+        font-weight: 600;
         cursor: pointer;
+      }
+      button:hover {
+        filter: brightness(1.12);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+      [data-a="off"],
+      [data-a="cancel"],
+      [data-ok=""],
+      [data-shot] {
+        background: #fff;
+        color: var(--violet);
       }
       .scroll {
         overflow-x: auto;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 14px;
       }
       table {
         border-collapse: collapse;
@@ -49,8 +118,90 @@
       td,
       th {
         text-align: left;
-        padding: 8px;
-        border-bottom: 1px solid #e6e4f0;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      th {
+        font-size: 13px;
+        color: #6d688c;
+      }
+      tr:last-child td {
+        border: 0;
+      }
+      tr:hover td {
+        background: #faf9ff;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 14px;
+        margin-bottom: 28px;
+      }
+      .stat {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-top: 4px solid var(--violet);
+        border-radius: 14px;
+        padding: 16px 20px;
+      }
+      .stat b {
+        display: block;
+        font-size: 34px;
+      }
+      .pill {
+        display: inline-block;
+        padding: 3px 12px;
+        border-radius: 99px;
+        font-size: 13px;
+        font-weight: 600;
+        background: #fff1d6;
+        color: #865500;
+      }
+      .pill.ok {
+        background: #dcf8ee;
+        color: #0b6b4d;
+      }
+      .auth {
+        display: grid;
+        grid-template-columns: 1.1fr 1fr;
+        gap: 24px;
+        align-items: stretch;
+      }
+      .hero {
+        background: linear-gradient(150deg, var(--violet), var(--ink));
+        color: #fff;
+        border-radius: 22px;
+        padding: 44px;
+      }
+      .hero h1 {
+        font-size: clamp(32px, 5vw, 52px);
+        margin: 0 0 18px;
+      }
+      .hero li {
+        margin: 8px 0;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        padding: 28px;
+      }
+      .card input,
+      .card select,
+      .card button {
+        width: 100%;
+        margin: 5px 0;
+      }
+      .card h3 {
+        margin: 26px 0 8px;
+      }
+      @media (max-width: 760px) {
+        .auth {
+          grid-template-columns: 1fr;
+        }
+        .hero {
+          padding: 28px;
+        }
       }
     </style>
   </head>
@@ -59,8 +210,8 @@
     <main id="app">Loading…</main>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
     <script>
-      const SUPABASE_URL = "YOUR_PROJECT_URL";
-      const SUPABASE_KEY = "YOUR_ANON_KEY";
+      const SUPABASE_URL = "https://iqbiplfpickgpgbgofnu.supabase.co";
+      const SUPABASE_KEY = "sb_publishable_Jixa2rPnijvaBt-KeoLT3g_ctRx72fC";
       const show = (msg) => (document.getElementById("app").textContent = msg);
       addEventListener("error", (e) => show("Error: " + e.message));
       addEventListener(
@@ -88,9 +239,14 @@
           val = (id) => $(id).value.trim();
         const esc = (s) =>
           String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+        const stats = (items) =>
+          `<div class="stats">${items.map(([label, v]) => `<div class="stat">${label}<b>${v}</b></div>`).join("")}</div>`;
+        const pill = (ok, yes, no) =>
+          `<span class="pill${ok ? " ok" : ""}">${ok ? yes : no}</span>`;
+        const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
         const when = (d) => (d ? new Date(d).toLocaleString() : "Open");
         const table = (heads, rows) =>
-          `<div class="scroll"><table><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr>${rows.join("") || "<tr><td>Nothing here yet</td></tr>"}</table></div>`;
+          `<div class="scroll"><table><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr>${rows.join("") || `<tr><td colspan="${heads.length}">Nothing here yet</td></tr>`}</table></div>`;
         let me;
         const run = async (p) => {
           const { data, error } = await p;
@@ -126,8 +282,8 @@
         }
 
         function login() {
-          app.innerHTML = `<h2>Log in or sign up</h2><input id="email" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button id="in">Log in</button>
-  <h3>New here?</h3><input id="name" placeholder="Full name"><select id="role"><option value="chatter">Chatter</option><option value="admin">Admin</option></select><input id="code" placeholder="Admin code (chatters only)"><button id="up">Create account</button>`;
+          app.innerHTML = `<div class="auth"><section class="hero"><h1>Every message counted. Every chatter paid.</h1><p>Shift tracking for chat teams.</p><ul><li>Screenshot proof for every shift</li><li>Pay worked out per message</li><li>One dashboard for your whole team</li></ul></section><section class="card"><h2>Log in</h2><input id="email" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button id="in">Log in</button>
+  <h3>New here?</h3><input id="name" placeholder="Full name"><select id="role"><option value="chatter">Chatter</option><option value="admin">Admin</option></select><input id="code" placeholder="Admin code (chatters only)"><button id="up">Create account</button></section></div>`;
           const creds = () => ({
             email: val("email"),
             password: $("pw").value,
@@ -177,7 +333,13 @@
             ),
           ]);
           const open = shifts.find((s) => !s.ended_at);
-          app.innerHTML = `<h2>${esc(me.full_name)}: ${open ? "end your shift" : "start a shift"}</h2>
+          const done = shifts.filter((s) => s.ended_at),
+            due = done.filter((s) => !s.paid);
+          app.innerHTML = `${stats([
+            ["Unpaid messages", sum(due, (s) => s.messages)],
+            ["Amount due", sum(due, (s) => s.messages * s.rate).toFixed(2)],
+            ["Recent shifts", done.length],
+          ])}<h2>${esc(me.full_name)}: ${open ? "end your shift" : "start a shift"}</h2>
   ${open ? `<p>Started ${when(open.started_at)} at ${open.start_count} paid messages.</p>` : `<select id="acc">${accs.map((a) => `<option value="${a.id}">${esc(a.platform)} ${esc(a.number)} (${esc(a.country)})</option>`).join("")}</select><br>`}
   <p>Upload the “This week” stats screenshot and type the paid messages total.</p>
   <input id="shot" type="file" accept="image/*"><input id="count" type="number" min="0" placeholder="Paid messages">
@@ -187,7 +349,7 @@
     ["Started", "Ended", "Messages", "Pay", "Status"],
     shifts.map(
       (s) =>
-        `<tr><td>${when(s.started_at)}</td><td>${when(s.ended_at)}</td><td>${s.messages ?? ""}</td><td>${s.ended_at ? (s.messages * s.rate).toFixed(2) : ""}</td><td>${s.paid ? "Paid" : "Unpaid"}</td></tr>`,
+        `<tr><td>${when(s.started_at)}</td><td>${when(s.ended_at)}</td><td>${s.messages ?? ""}</td><td>${s.ended_at ? (s.messages * s.rate).toFixed(2) : ""}</td><td>${pill(s.paid, "Paid", "Unpaid")}</td></tr>`,
     ),
   )}`;
           $("go").onclick = async (e) => {
@@ -223,7 +385,13 @@
           const name = (id) => esc(team.find((t) => t.id === id)?.full_name);
           const unpaid = (id) =>
             shifts.filter((s) => s.chatter_id === id && s.ended_at && !s.paid);
-          app.innerHTML = `<p>Your admin code for chatters: <b>${me.id}</b></p><h2>Chatters</h2>
+          const owed = team.flatMap((t) => unpaid(t.id));
+          app.innerHTML = `${stats([
+            ["Chatters", team.length],
+            ["On shift now", shifts.filter((s) => !s.ended_at).length],
+            ["Unpaid messages", sum(owed, (s) => s.messages)],
+            ["Amount due", sum(owed, (s) => s.messages * s.rate).toFixed(2)],
+          ])}<p>Your admin code for chatters: <b>${me.id}</b></p><h2>Chatters</h2>
   ${table(
     ["Name", "Rate per message", "Unpaid messages", "Amount due", ""],
     team.map((t) => {
@@ -305,11 +473,15 @@
           const admins = await run(
             db.from("profiles").select("*").eq("role", "admin"),
           );
-          app.innerHTML = `<h2>Admins</h2>${table(
+          app.innerHTML = `${stats([
+            ["Admins", admins.length],
+            ["Active", admins.filter((a) => a.approved).length],
+            ["Not active", admins.filter((a) => !a.approved).length],
+          ])}<h2>Admins</h2>${table(
             ["Name", "Chatter limit", "Status", ""],
             admins.map(
               (a) =>
-                `<tr><td>${esc(a.full_name)}</td><td><input type="number" min="0" id="m${a.id}" value="${a.max_chatters}"></td><td>${a.approved ? "Active" : "Not active"}</td><td><button data-id="${a.id}" data-ok="1">${a.approved ? "Save" : "Approve"}</button><button data-id="${a.id}" data-ok="">Suspend</button></td></tr>`,
+                `<tr><td>${esc(a.full_name)}</td><td><input type="number" min="0" id="m${a.id}" value="${a.max_chatters}"></td><td>${pill(a.approved, "Active", "Not active")}</td><td><button data-id="${a.id}" data-ok="1">${a.approved ? "Save" : "Approve"}</button><button data-id="${a.id}" data-ok="">Suspend</button></td></tr>`,
             ),
           )}`;
           app
@@ -330,3 +502,4 @@
     </script>
   </body>
 </html>
+\
