@@ -203,6 +203,26 @@
           padding: 28px;
         }
       }
+      .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+      }
+      .tabs button {
+        background: #fff;
+        color: var(--ink);
+        border-color: var(--line);
+      }
+      .tabs button.on {
+        background: var(--ink);
+        color: #fff;
+      }
+      .banner {
+        background: #dcf8ee;
+        border-radius: 12px;
+        padding: 12px 18px;
+        margin-bottom: 16px;
+      }
     </style>
   </head>
   <body>
@@ -274,11 +294,12 @@
           me = await run(
             db.from("profiles").select("*").eq("id", session.user.id).single(),
           );
-          if (me.role === "super") return superView();
+          if (me.role === "super")
+            return side === "team" ? adminView() : superView();
           if (!me.approved)
             return (app.innerHTML =
               "<p>Your account is waiting for approval.</p>");
-          return me.role === "admin" ? adminView() : chatterView();
+          return me.role === "admin" ? adminView() : chatterView().then(banner);
         }
 
         function login() {
@@ -340,7 +361,17 @@
             ["Amount due", sum(due, (s) => s.messages * s.rate).toFixed(2)],
             ["Recent shifts", done.length],
           ])}<h2>${esc(me.full_name)}: ${open ? "end your shift" : "start a shift"}</h2>
-  ${open ? `<p>Started ${when(open.started_at)} at ${open.start_count} paid messages.</p>` : `<select id="acc">${accs.map((a) => `<option value="${a.id}">${esc(a.platform)} ${esc(a.number)} (${esc(a.country)})</option>`).join("")}</select><br>`}
+  ${
+    open
+      ? `<p>Started ${when(open.started_at)} at ${open.start_count} paid messages.</p>`
+      : `<select id="acc">${accs
+          .filter((a) => a.active)
+          .map(
+            (a) =>
+              `<option value="${a.id}">${esc(a.platform)} ${esc(a.number)} (${esc(a.country)})</option>`,
+          )
+          .join("")}</select><br>`
+  }
   <p>Upload the “This week” stats screenshot and type the paid messages total.</p>
   <input id="shot" type="file" accept="image/*"><input id="count" type="number" min="0" placeholder="Paid messages">
   ${open ? '<input id="reset" type="number" min="0" placeholder="Old week total (only if week reset)">' : ""}
@@ -370,75 +401,250 @@
           };
         }
 
+        let tab = "Overview",
+          side = "platform",
+          who = "",
+          from = "";
+        async function banner() {
+          const notes = await run(db.rpc("get_notices"));
+          app.insertAdjacentHTML(
+            "afterbegin",
+            notes.map((n) => `<div class="banner">${esc(n)}</div>`).join(""),
+          );
+        }
+        function nav(names) {
+          const sw =
+            me.role === "super"
+              ? `<div class="tabs">${[
+                  ["platform", "Platform"],
+                  ["team", "My team"],
+                ]
+                  .map(
+                    ([k, l]) =>
+                      `<button data-side="${k}" class="${side === k ? "on" : ""}">${l}</button>`,
+                  )
+                  .join("")}</div>`
+              : "";
+          return (
+            sw +
+            `<div class="tabs">${names.map((n) => `<button data-tab="${n}" class="${tab === n ? "on" : ""}">${n}</button>`).join("")}</div>`
+          );
+        }
+        function wire() {
+          app.querySelectorAll("[data-tab]").forEach(
+            (b) =>
+              (b.onclick = () => {
+                tab = b.dataset.tab;
+                render();
+              }),
+          );
+          app.querySelectorAll("[data-side]").forEach(
+            (b) =>
+              (b.onclick = () => {
+                side = b.dataset.side;
+                tab = "Overview";
+                render();
+              }),
+          );
+          if ($("saveNote"))
+            $("saveNote").onclick = () =>
+              rpc("set_notice", { msg: val("note") });
+        }
+        const noteBox = (label) =>
+          `<h2>${label}</h2><input id="note" maxlength="300" style="width:100%" placeholder="Leave empty to remove" value="${esc(me.notice)}"><button id="saveNote">Post announcement</button>`;
+        const hours = (s) =>
+          (new Date(s.ended_at || Date.now()) - new Date(s.started_at)) / 36e5;
+        function csv(name, rows) {
+          const cell = (v) => {
+            let t = String(v ?? "");
+            if (/^[=+\-@]/.test(t)) t = "'" + t;
+            return `"${t.replace(/"/g, '""')}"`;
+          };
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(
+            new Blob([rows.map((r) => r.map(cell).join(",")).join("\n")], {
+              type: "text/csv",
+            }),
+          );
+          a.download = name;
+          a.click();
+        }
+
         async function adminView() {
           const [team, accs, shifts] = await Promise.all([
             run(db.from("profiles").select("*").eq("admin_id", me.id)),
-            run(db.from("accounts").select("*")),
+            run(db.from("accounts").select("*").eq("admin_id", me.id)),
             run(
               db
                 .from("shifts")
                 .select("*")
+                .eq("admin_id", me.id)
+                .order("paid")
                 .order("started_at", { ascending: false })
                 .limit(1000),
             ),
           ]);
-          const name = (id) => esc(team.find((t) => t.id === id)?.full_name);
+          const person = (id) => team.find((t) => t.id === id)?.full_name,
+            acc = (id) => accs.find((a) => a.id === id)?.number;
           const unpaid = (id) =>
             shifts.filter((s) => s.chatter_id === id && s.ended_at && !s.paid);
+          const money = (l) => sum(l, (s) => s.messages * s.rate).toFixed(2),
+            msgs = (l) => sum(l, (s) => s.messages || 0);
           const owed = team.flatMap((t) => unpaid(t.id));
-          app.innerHTML = `${stats([
-            ["Chatters", team.length],
-            ["On shift now", shifts.filter((s) => !s.ended_at).length],
-            ["Unpaid messages", sum(owed, (s) => s.messages)],
-            ["Amount due", sum(owed, (s) => s.messages * s.rate).toFixed(2)],
-          ])}<p>Your admin code for chatters: <b>${me.id}</b></p><h2>Chatters</h2>
-  ${table(
-    ["Name", "Rate per message", "Unpaid messages", "Amount due", ""],
-    team.map((t) => {
-      const u = unpaid(t.id);
-      return `<tr><td>${esc(t.full_name)}</td><td><input type="number" step="0.01" min="0" id="r${t.id}" value="${t.rate}"></td><td>${u.reduce((n, s) => n + s.messages, 0)}</td><td>${u.reduce((n, s) => n + s.messages * s.rate, 0).toFixed(2)}</td><td><button data-a="save" data-id="${t.id}">${t.approved ? "Save rate" : "Approve"}</button>${t.approved ? `<button data-a="off" data-id="${t.id}">Suspend</button><button data-a="pay" data-id="${t.id}">Mark paid</button>` : ""}</td></tr>`;
-    }),
-  )}
-  <h2>Accounts</h2><select id="plat"><option>Chat Home Base</option><option>Texting Factory</option></select><input id="num" placeholder="Account number"><input id="country" placeholder="Country"><button id="add">Add account</button>
-  ${table(
-    ["Platform", "Number", "Country"],
-    accs.map(
-      (a) =>
-        `<tr><td>${esc(a.platform)}</td><td>${esc(a.number)}</td><td>${esc(a.country)}</td></tr>`,
-    ),
-  )}
-  <h2>Shifts</h2>${table(
-    [
-      "Chatter",
-      "Account",
-      "Started",
-      "Ended",
-      "Start → end",
-      "Messages",
-      "Proof",
-    ],
-    shifts.map(
-      (s) =>
-        `<tr><td>${name(s.chatter_id)}</td><td>${esc(accs.find((a) => a.id === s.account_id)?.number)}</td><td>${when(s.started_at)}</td><td>${when(s.ended_at)}</td><td>${s.start_count} → ${s.end_count ?? ""}${s.reset_total != null ? " (week reset: " + s.reset_total + ")" : ""}</td><td>${s.messages ?? ""}</td><td><button data-shot="${esc(s.start_shot)}">Start</button>${s.end_shot ? `<button data-shot="${esc(s.end_shot)}">End</button>` : `<button data-a="cancel" data-id="${s.id}">Cancel shift</button>`}</td></tr>`,
-    ),
-  )}`;
-          $("add").onclick = async () => {
-            if (!val("num") || !val("country"))
-              return alert("Enter number and country.");
-            await run(
-              db
-                .from("accounts")
-                .insert({
-                  platform: val("plat"),
-                  number: val("num"),
-                  country: val("country"),
-                }),
-            );
-            render();
+          const list = shifts
+            .filter(
+              (s) =>
+                (!who || s.chatter_id === who) &&
+                (!from || new Date(s.started_at) >= new Date(from + "T00:00")),
+            )
+            .sort((a, b) => b.started_at.localeCompare(a.started_at));
+          const views = {
+            Overview: () => {
+              const week = shifts.filter(
+                (s) =>
+                  s.ended_at && Date.now() - new Date(s.started_at) < 7 * 864e5,
+              );
+              const rank = team
+                .map((t) => [
+                  t.full_name,
+                  msgs(week.filter((s) => s.chatter_id === t.id)),
+                ])
+                .sort((a, b) => b[1] - a[1]);
+              return `${stats([
+                ["On shift now", shifts.filter((s) => !s.ended_at).length],
+                ["Messages, 7 days", msgs(week)],
+                ["Unpaid messages", msgs(owed)],
+                ["Amount due", money(owed)],
+              ])}
+      <h2>Top chatters, last 7 days</h2>${table(
+        ["Rank", "Chatter", "Messages"],
+        rank.map(
+          ([n, m], i) =>
+            `<tr><td>${i + 1}</td><td>${esc(n)}</td><td>${m}</td></tr>`,
+        ),
+      )}
+      <h2>Live shifts</h2>${table(
+        ["Chatter", "Account", "Hours", ""],
+        shifts
+          .filter((s) => !s.ended_at)
+          .map(
+            (s) =>
+              `<tr><td>${esc(person(s.chatter_id))}</td><td>${esc(acc(s.account_id))}</td><td>${hours(s).toFixed(1)} ${hours(s) > 12 ? pill(false, "", "Very long") : ""}</td><td><button data-a="cancel" data-id="${s.id}">Cancel shift</button></td></tr>`,
+          ),
+      )}
+      ${noteBox("Message your chatters")}`;
+            },
+            Chatters:
+              () => `<p>Your admin code: <b>${me.id}</b> <button id="copy">Copy code</button></p><p>${team.filter((t) => t.approved).length} of ${me.max_chatters} places used.</p>
+      ${table(
+        ["Name", "Status", "Rate per message", ""],
+        team.map(
+          (t) =>
+            `<tr><td>${esc(t.full_name)}</td><td>${pill(t.approved, "Active", "Waiting or suspended")}</td><td><input type="number" step="0.01" min="0" id="r${t.id}" value="${t.rate}"></td><td><button data-a="save" data-id="${t.id}">${t.approved ? "Save rate" : "Approve"}</button>${t.approved ? `<button data-a="off" data-id="${t.id}">Suspend</button>` : ""}</td></tr>`,
+        ),
+      )}`,
+            Accounts:
+              () => `<select id="plat"><option>Chat Home Base</option><option>Texting Factory</option></select><input id="num" placeholder="Account number"><input id="country" placeholder="Country"><button id="add">Add account</button>
+      ${table(
+        ["Platform", "Number", "Country", "Status", ""],
+        accs.map(
+          (a) =>
+            `<tr><td>${esc(a.platform)}</td><td>${esc(a.number)}</td><td>${esc(a.country)}</td><td>${pill(a.active, "Active", "Off")}</td><td><button data-a="toggle" data-id="${a.id}">${a.active ? "Turn off" : "Turn on"}</button></td></tr>`,
+        ),
+      )}`,
+            Shifts:
+              () => `<select id="who"><option value="">All chatters</option>${team.map((t) => `<option value="${t.id}" ${who === t.id ? "selected" : ""}>${esc(t.full_name)}</option>`).join("")}</select><input type="date" id="from" value="${from}"><button id="exp">Export CSV</button>
+      ${table(
+        [
+          "Chatter",
+          "Account",
+          "Started",
+          "Ended",
+          "Start → end",
+          "Messages",
+          "Proof",
+        ],
+        list.map(
+          (s) =>
+            `<tr><td>${esc(person(s.chatter_id))}</td><td>${esc(acc(s.account_id))}</td><td>${when(s.started_at)}</td><td>${when(s.ended_at)}</td><td>${s.start_count} → ${s.end_count ?? ""}${s.reset_total != null ? " " + pill(false, "", "Week reset " + s.reset_total) : ""}</td><td>${s.messages ?? ""}</td><td><button data-shot="${esc(s.start_shot)}">Start</button>${s.end_shot ? `<button data-shot="${esc(s.end_shot)}">End</button>` : ""}</td></tr>`,
+        ),
+      )}`,
+            Payouts: () => `<h2>To pay</h2>${table(
+              ["Chatter", "Messages", "Amount", ""],
+              team
+                .filter((t) => unpaid(t.id).length)
+                .map(
+                  (t) =>
+                    `<tr><td>${esc(t.full_name)}</td><td>${msgs(unpaid(t.id))}</td><td>${money(unpaid(t.id))}</td><td><button data-a="pay" data-id="${t.id}">Mark paid</button></td></tr>`,
+                ),
+            )}
+      <h2>Payment history</h2>${table(
+        ["Paid on", "Chatter", "Messages", "Amount"],
+        shifts
+          .filter((s) => s.paid)
+          .map(
+            (s) =>
+              `<tr><td>${s.paid_at ? when(s.paid_at) : ""}</td><td>${esc(person(s.chatter_id))}</td><td>${s.messages}</td><td>${(s.messages * s.rate).toFixed(2)}</td></tr>`,
+          ),
+      )}`,
           };
+          if (!views[tab]) tab = "Overview";
+          app.innerHTML = nav(Object.keys(views)) + views[tab]();
+          wire();
+          if (me.role === "admin") banner();
+          if ($("copy"))
+            $("copy").onclick = () => navigator.clipboard.writeText(me.id);
+          if ($("add"))
+            $("add").onclick = async () => {
+              if (!val("num") || !val("country"))
+                return alert("Enter number and country.");
+              await run(
+                db
+                  .from("accounts")
+                  .insert({
+                    platform: val("plat"),
+                    number: val("num"),
+                    country: val("country"),
+                  }),
+              );
+              render();
+            };
+          if ($("who")) {
+            $("who").onchange = () => {
+              who = val("who");
+              render();
+            };
+            $("from").onchange = () => {
+              from = val("from");
+              render();
+            };
+            $("exp").onclick = () =>
+              csv("shifts.csv", [
+                [
+                  "Chatter",
+                  "Account",
+                  "Started",
+                  "Ended",
+                  "Messages",
+                  "Rate",
+                  "Pay",
+                  "Paid",
+                ],
+                ...list.map((s) => [
+                  person(s.chatter_id),
+                  acc(s.account_id),
+                  s.started_at,
+                  s.ended_at,
+                  s.messages,
+                  s.rate,
+                  s.ended_at ? (s.messages * s.rate).toFixed(2) : "",
+                  s.paid ? "Yes" : "No",
+                ]),
+              ]);
+          }
           app.querySelectorAll("[data-a]").forEach(
             (b) =>
-              (b.onclick = () => {
+              (b.onclick = async () => {
                 const { a, id } = b.dataset;
                 if (a === "cancel")
                   return (
@@ -450,6 +656,15 @@
                     confirm("Mark these shifts as paid?") &&
                     rpc("mark_paid", { ids: unpaid(id).map((s) => s.id) })
                   );
+                if (a === "toggle") {
+                  await run(
+                    db
+                      .from("accounts")
+                      .update({ active: !accs.find((x) => x.id === id).active })
+                      .eq("id", id),
+                  );
+                  return render();
+                }
                 rpc("set_user", {
                   target: id,
                   ok: a === "save",
@@ -470,36 +685,79 @@
         }
 
         async function superView() {
-          const admins = await run(
-            db.from("profiles").select("*").eq("role", "admin"),
-          );
-          app.innerHTML = `${stats([
-            ["Admins", admins.length],
-            ["Active", admins.filter((a) => a.approved).length],
-            ["Not active", admins.filter((a) => !a.approved).length],
-          ])}<h2>Admins</h2>${table(
-            ["Name", "Chatter limit", "Status", ""],
-            admins.map(
-              (a) =>
-                `<tr><td>${esc(a.full_name)}</td><td><input type="number" min="0" id="m${a.id}" value="${a.max_chatters}"></td><td>${pill(a.approved, "Active", "Not active")}</td><td><button data-id="${a.id}" data-ok="1">${a.approved ? "Save" : "Approve"}</button><button data-id="${a.id}" data-ok="">Suspend</button></td></tr>`,
+          const [people, shifts] = await Promise.all([
+            run(db.from("profiles").select("*")),
+            run(
+              db
+                .from("shifts")
+                .select("admin_id,messages")
+                .gte(
+                  "started_at",
+                  new Date(Date.now() - 30 * 864e5).toISOString(),
+                )
+                .limit(1000),
             ),
-          )}`;
-          app
-            .querySelectorAll("[data-id]")
-            .forEach(
-              (b) =>
-                (b.onclick = () =>
-                  rpc("set_user", {
-                    target: b.dataset.id,
-                    ok: !!b.dataset.ok,
-                    new_rate: 0,
-                    new_max: +$("m" + b.dataset.id).value,
-                  })),
-            );
+          ]);
+          const admins = people.filter((p) => p.role === "admin"),
+            today = new Date().toISOString().slice(0, 10);
+          const views = {
+            Overview: () =>
+              `${stats([
+                ["Admins", admins.length],
+                [
+                  "Waiting or suspended",
+                  admins.filter((a) => !a.approved).length,
+                ],
+                ["Chatters", people.filter((p) => p.role === "chatter").length],
+                [
+                  "Subscriptions current",
+                  admins.filter((a) => a.paid_until >= today).length,
+                ],
+              ])}${noteBox("Announcement to everyone")}`,
+            Admins: () =>
+              table(
+                [
+                  "Name",
+                  "Chatters",
+                  "Messages, 30 days",
+                  "Limit",
+                  "Paid until",
+                  "Status",
+                  "",
+                ],
+                admins.map(
+                  (a) =>
+                    `<tr><td>${esc(a.full_name)}</td><td>${people.filter((p) => p.admin_id === a.id).length}</td><td>${sum(
+                      shifts.filter((s) => s.admin_id === a.id),
+                      (s) => s.messages || 0,
+                    )}</td><td><input type="number" min="0" style="width:80px" id="m${a.id}" value="${a.max_chatters}"></td><td><input type="date" id="d${a.id}" value="${a.paid_until || ""}">${pill(a.paid_until >= today, "Current", "Due")}</td><td>${pill(a.approved, "Active", "Not active")}</td><td><button data-id="${a.id}" data-ok="1">${a.approved ? "Save" : "Approve"}</button><button data-id="${a.id}" data-ok="">Suspend</button></td></tr>`,
+                ),
+              ),
+          };
+          if (!views[tab]) tab = "Overview";
+          app.innerHTML = nav(Object.keys(views)) + views[tab]();
+          wire();
+          app.querySelectorAll("[data-id]").forEach(
+            (b) =>
+              (b.onclick = async () => {
+                const id = b.dataset.id;
+                await run(
+                  db.rpc("set_billing", {
+                    target: id,
+                    until: val("d" + id) || null,
+                  }),
+                );
+                rpc("set_user", {
+                  target: id,
+                  ok: !!b.dataset.ok,
+                  new_rate: 0,
+                  new_max: +$("m" + id).value,
+                });
+              }),
+          );
         }
         render();
       }
     </script>
   </body>
 </html>
-\
